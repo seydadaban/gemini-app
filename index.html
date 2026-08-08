@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ortak AI Not Uygulaması</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 15px; background: #f2f2f7; margin: 0; }
+    .card { background: white; padding: 20px; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); max-width: 480px; margin: auto; }
+    h2, h3 { color: #1c1c1e; text-align: center; margin-top: 0; }
+    textarea, input, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 10px; border: 1px solid #ddd; font-size: 15px; outline: none; }
+    button { background: #007aff; color: white; border: none; font-weight: bold; cursor: pointer; margin-top: 12px; }
+    button:active { background: #0056b3; }
+    .btn-green { background: #34c759; }
+    #notes-list { margin-top: 15px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .note-item { background: #f8f9fa; padding: 12px; border-radius: 10px; border-left: 4px solid #007aff; font-size: 14px; word-break: break-word; }
+    .note-author { font-weight: bold; font-size: 12px; color: #8e8e93; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Ortak AI & Not Alanı</h2>
+    
+    <input type="text" id="username" placeholder="Adınız (Örn: Ahmet)" value="Kullanıcı">
+    <textarea id="prompt" rows="3" placeholder="Herkesin göreceği bir not yazın veya AI'ya sorun..."></textarea>
+    
+    <button onclick="addDirectNote()" class="btn-green">Ortak Not Olarak Ekle</button>
+    <button onclick="askAI()">Gemini AI ile Yanıtla ve Paylaş</button>
+
+    <h3>Canlı Ortak Notlar (Tüm Cihazlar)</h3>
+    <div id="notes-list">Notlar yükleniyor...</div>
+  </div>
+
+  <script>
+    const API_KEY = "AQ.Ab8RN6KMYKugkyLCXNsSDO27XtQE_cxGR3FuBBnVS8MB379cKQ";
+    // Tüm cihazların eriştiği ortak canlı havuz adresi
+    const DB_URL = "https://kvdb.io/G5x9Z2k8M1pL3qW7/shared_app_notes";
+
+    let notesData = [];
+
+    // Veritabanından notları çekme
+    async function loadNotes() {
+      try {
+        const res = await fetch(DB_URL);
+        if (res.ok) {
+          notesData = await res.json();
+          renderNotes();
+        }
+      } catch (e) {
+        console.log("Notlar henüz oluşturulmadı.");
+      }
+    }
+
+    // Ekrana notları basma
+    function renderNotes() {
+      const list = document.getElementById("notes-list");
+      if (!notesData || notesData.length === 0) {
+        list.innerHTML = "<div style='text-align:center; color:#888;'>Henüz ortak not yok.</div>";
+        return;
+      }
+      list.innerHTML = notesData.map(n => `
+        <div class="note-item">
+          <div class="note-author">${n.author} • ${n.time}</div>
+          <div>${n.text}</div>
+        </div>
+      `).reverse().join("");
+    }
+
+    // Ortak Not Ekleme
+    async function saveNoteToCloud(author, text) {
+      const newNote = {
+        author: author,
+        text: text,
+        time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+      };
+      notesData.push(newNote);
+      renderNotes();
+
+      await fetch(DB_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(notesData)
+      });
+    }
+
+    async function addDirectNote() {
+      const user = document.getElementById("username").value || "Anonim";
+      const text = document.getElementById("prompt").value;
+      if (!text.trim()) return alert("Lütfen bir not yazın!");
+      
+      document.getElementById("prompt").value = "";
+      await saveNoteToCloud(user, text);
+    }
+
+    // AI Sorusu Cevaplayıp Ortak Havuza Ekleme
+    async function askAI() {
+      const user = document.getElementById("username").value || "Anonim";
+      const prompt = document.getElementById("prompt").value;
+      if (!prompt.trim()) return alert("Lütfen AI için bir soru yazın!");
+
+      const list = document.getElementById("notes-list");
+      document.getElementById("prompt").value = "";
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${API_KEY}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const data = await res.json();
+        
+        let aiResponse = "";
+        if (data.candidates && data.candidates[0].content.parts[0].text) {
+          aiResponse = data.candidates[0].content.parts[0].text;
+        } else {
+          aiResponse = "Cevap alınamadı.";
+        }
+
+        const fullContent = `❓ Soru: ${prompt}\n\n🤖 AI Cevabı: ${aiResponse}`;
+        await saveNoteToCloud(user + " (AI Sorusu)", fullContent);
+
+      } catch (err) {
+        alert("Bağlantı hatası oluştu!");
+      }
+    }
+
+    // Sayfa açıldığında yükle ve her 3 saniyede bir diğer telefonlardan gelen verileri senkronize et
+    loadNotes();
+    setInterval(loadNotes, 3000);
+  </script>
+</body>
+</html>
